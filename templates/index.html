@@ -1,0 +1,482 @@
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>AutoAQI — Pollution Monitor</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    :root {
+      --bg:#0a0c10;
+      --panel:#111318;
+      --border:#1e2128;
+      --accent:#00e5ff;
+      --text:#e8eaf0;
+      --muted:#5a5f72;
+      --good:#00e676;
+      --moderate:#ffea00;
+      --unhealthy:#ff6d00;
+      --hazardous:#f50057;
+      --font-head:'Syne',sans-serif;
+      --font-mono:'Space Mono',monospace;
+    }
+
+    *{margin:0;padding:0;box-sizing:border-box;}
+
+    body{
+      background:var(--bg);
+      color:var(--text);
+      font-family:var(--font-mono);
+      height:100vh;
+      display:flex;
+      flex-direction:column;
+      overflow:hidden;
+    }
+
+    header{
+      display:flex;
+      align-items:center;
+      gap:24px;
+      padding:0 24px;
+      height:56px;
+      background:var(--panel);
+      border-bottom:1px solid var(--border);
+    }
+
+    .logo{
+      font-family:var(--font-head);
+      font-weight:800;
+      font-size:1.15rem;
+      color:var(--accent);
+    }
+
+    .stats{
+      display:flex;
+      gap:10px;
+      flex-wrap:wrap;
+    }
+
+    .pill{
+      background:var(--bg);
+      border:1px solid var(--border);
+      border-radius:6px;
+      padding:4px 10px;
+      font-size:0.7rem;
+      display:flex;
+      gap:6px;
+      align-items:center;
+    }
+
+    .pill-value{font-weight:700;}
+
+    /* AQI legend bar in header */
+    .aqi-legend{
+      display:flex;
+      align-items:center;
+      gap:6px;
+      font-size:0.65rem;
+      color:var(--muted);
+      margin-left:4px;
+    }
+    .aqi-swatch{
+      width:10px;height:10px;border-radius:50%;display:inline-block;
+    }
+
+    main{
+      flex:1;
+      position:relative;
+      overflow:hidden;
+    }
+
+    #map-view{
+      position:absolute;
+      inset:0;
+      display:flex;
+    }
+
+    #map{
+      width:100%;
+      height:100%;
+      min-height:400px;
+    }
+
+    #graph-view{
+      position:absolute;
+      inset:0;
+      display:none;
+      padding:20px;
+      overflow:auto;
+      flex-direction:column;
+      gap:16px;
+      background:var(--bg);
+    }
+
+    .chart-wrap{
+      background:var(--panel);
+      border:1px solid var(--border);
+      border-radius:10px;
+      padding:16px;
+      position:relative;
+      height:260px;
+    }
+
+    .chart-label{
+      font-size:0.7rem;
+      text-transform:uppercase;
+      letter-spacing:1.5px;
+      color:var(--muted);
+      margin-bottom:10px;
+    }
+
+    .toggle-group{
+      margin-left:auto;
+      display:flex;
+      border:1px solid var(--border);
+      border-radius:6px;
+      overflow:hidden;
+    }
+
+    .toggle-btn{
+      padding:6px 16px;
+      border:none;
+      background:transparent;
+      color:var(--muted);
+      cursor:pointer;
+      font-family:var(--font-mono);
+      font-size:0.7rem;
+    }
+
+    .toggle-btn.active{
+      background:var(--accent);
+      color:#000;
+    }
+
+    .export-btn{
+      margin-left:10px;
+      padding:6px 12px;
+      border:1px solid var(--border);
+      border-radius:6px;
+      text-decoration:none;
+      color:var(--muted);
+      font-size:0.7rem;
+    }
+
+    .export-btn:hover{
+      color:var(--accent);
+      border-color:var(--accent);
+    }
+
+    /* threshold info tooltip */
+    .threshold-info{
+      font-size:0.62rem;
+      color:var(--muted);
+      padding:2px 8px;
+      border-left:1px solid var(--border);
+    }
+  </style>
+</head>
+
+<body>
+
+<header>
+  <div class="logo">AutoAQI</div>
+
+  <div class="stats">
+    <div class="pill">
+      PM2.5:
+      <span class="pill-value" id="h-pm25">--</span>
+    </div>
+    <div class="pill">
+      Temp:
+      <span class="pill-value" id="h-temp">--</span>
+    </div>
+    <div class="pill">
+      Hum:
+      <span class="pill-value" id="h-hum">--</span>
+    </div>
+    <div class="pill">
+      Press:
+      <span class="pill-value" id="h-pres">--</span>
+    </div>
+  </div>
+
+  <!-- Compact legend showing local thresholds -->
+  <div class="aqi-legend">
+    <span class="aqi-swatch" style="background:#00e676"></span>Clean &lt;1
+    <span class="aqi-swatch" style="background:#aaff00;margin-left:4px"></span>Low 1–2
+    <span class="aqi-swatch" style="background:#ffea00;margin-left:4px"></span>Mod 2–4
+    <span class="aqi-swatch" style="background:#ff6d00;margin-left:4px"></span>High 4–8
+    <span class="aqi-swatch" style="background:#f50057;margin-left:4px"></span>Hazard &gt;8
+  </div>
+
+  <div class="toggle-group">
+    <button class="toggle-btn active" onclick="showView('map')">Map</button>
+    <button class="toggle-btn" onclick="showView('graph')">Graph</button>
+  </div>
+
+  <a href="/export" class="export-btn">Download CSV</a>
+</header>
+
+<main>
+  <!-- MAP VIEW -->
+  <div id="map-view">
+    <div id="map"></div>
+  </div>
+
+  <!-- GRAPH VIEW -->
+  <div id="graph-view">
+    <div class="chart-wrap">
+      <div class="chart-label">PM2.5 Over Time (µg/m³) — thresholds: 1 / 2 / 4 / 8</div>
+      <canvas id="chart-pm25"></canvas>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart-label">Temperature (°C) &amp; Humidity (%)</div>
+      <canvas id="chart-th"></canvas>
+    </div>
+    <div class="chart-wrap">
+      <div class="chart-label">Pressure (hPa)</div>
+      <canvas id="chart-pres"></canvas>
+    </div>
+  </div>
+</main>
+
+<script>
+
+let currentView = "map";
+let allData     = [];
+let charts      = {};
+
+// ══════════════════════════════════════════════════════════════
+//  LOCALISED PM2.5 THRESHOLDS
+//  Your clean-air baseline (near trees / indoors) is 0–3 µg/m³.
+//  We compress the scale so even small rises show meaningful colour.
+//
+//  < 1.0  → CLEAN     (bright green)
+//  1–2    → LOW       (lime / yellow-green)
+//  2–4    → MODERATE  (yellow)
+//  4–8    → HIGH      (orange)
+//  > 8    → HAZARDOUS (red)
+// ══════════════════════════════════════════════════════════════
+function pmColor(v){
+  if (v > 8)  return '#f50057';   // hazardous – red
+  if (v > 4)  return '#ff6d00';   // high      – orange
+  if (v > 2)  return '#ffea00';   // moderate  – yellow
+  if (v > 1)  return '#aaff00';   // low       – lime
+  return '#00e676';               // clean     – green
+}
+
+function pmLabel(v){
+  if (v > 8)  return 'HAZARDOUS';
+  if (v > 4)  return 'HIGH';
+  if (v > 2)  return 'MODERATE';
+  if (v > 1)  return 'LOW';
+  return 'CLEAN';
+}
+
+// Dot radius scales with pollution level for extra visual weight
+function pmRadius(v){
+  if (v > 8)  return 14;
+  if (v > 4)  return 11;
+  if (v > 2)  return 9;
+  if (v > 1)  return 8;
+  return 7;
+}
+
+// ── view toggle ───────────────────────────────────────────
+function showView(view){
+  currentView = view;
+  document.querySelectorAll('.toggle-btn').forEach((b,i)=>{
+    b.classList.toggle('active',
+      (i===0 && view==='map') || (i===1 && view==='graph'));
+  });
+  document.getElementById('map-view').style.display   = view==='map'   ? 'flex'  : 'none';
+  document.getElementById('graph-view').style.display = view==='graph' ? 'flex'  : 'none';
+
+  if(view==='map'){
+    setTimeout(()=> map.invalidateSize(), 50);
+  }
+  if(view==='graph' && allData.length) renderCharts();
+}
+
+// ── MAP ───────────────────────────────────────────────────
+const map = L.map('map', {zoomControl:true}).setView([10.0, 76.5], 12);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+  attribution:'© OpenStreetMap'
+}).addTo(map);
+
+const drawnKeys = new Set();
+
+function addDot(p){
+  const key = p.lat+','+p.lon+','+p.timestamp;
+  if(drawnKeys.has(key)) return;
+  drawnKeys.add(key);
+
+  const color  = pmColor(p.pm25);
+  const label  = pmLabel(p.pm25);
+  const radius = pmRadius(p.pm25);
+
+  L.circleMarker([p.lat, p.lon],{
+    radius,
+    fillColor: color,
+    color:'#000',
+    weight:1.2,
+    fillOpacity:0.88
+  }).bindPopup(
+    `<b style="color:${color}">${label}</b><br>`+
+    `PM2.5: <b>${p.pm25?.toFixed(2)}</b> µg/m³<br>`+
+    `Temp: ${p.temperature?.toFixed(1)} °C<br>`+
+    `Humidity: ${p.humidity?.toFixed(1)} %<br>`+
+    `Pressure: ${p.pressure?.toFixed(1)} hPa<br>`+
+    `<span style="color:#5a5f72;font-size:0.65rem">${p.timestamp}</span>`
+  ).addTo(map);
+}
+
+// ── CHARTS ───────────────────────────────────────────────
+const cBase = {
+  responsive:true, maintainAspectRatio:false,
+  animation:{duration:300},
+  plugins:{ legend:{display:false},
+    tooltip:{
+      backgroundColor:'#111318', borderColor:'#1e2128', borderWidth:1,
+      titleColor:'#00e5ff', bodyColor:'#e8eaf0',
+      titleFont:{family:'Space Mono',size:10},
+      bodyFont: {family:'Space Mono',size:10}
+    }
+  },
+  scales:{
+    x:{ ticks:{color:'#5a5f72',font:{family:'Space Mono',size:9},maxTicksLimit:8},
+        grid:{color:'#1e2128'} },
+    y:{ ticks:{color:'#5a5f72',font:{family:'Space Mono',size:9}},
+        grid:{color:'#1e2128'} }
+  }
+};
+
+function gradient(ctx, color){
+  const g = ctx.createLinearGradient(0,0,0,220);
+  g.addColorStop(0, color+'55');
+  g.addColorStop(1, color+'00');
+  return g;
+}
+
+// Colour each PM2.5 point individually on the chart
+function pmPointColors(pts){
+  return pts.map(p => pmColor(p.pm25));
+}
+
+function initCharts(){
+  const c1 = document.getElementById('chart-pm25').getContext('2d');
+  const c2 = document.getElementById('chart-th').getContext('2d');
+  const c3 = document.getElementById('chart-pres').getContext('2d');
+
+  charts['chart-pm25'] = new Chart(c1,{type:'line',data:{labels:[],
+    datasets:[{
+      label:'PM2.5',
+      data:[],
+      borderColor:'#00e5ff',
+      backgroundColor: gradient(c1,'#00e5ff'),
+      fill:true, tension:0.4, borderWidth:2,
+      pointRadius:4,
+      pointBackgroundColor:[],   // filled per-point with pmColor
+      pointBorderColor:'#000',
+      pointBorderWidth:0.8
+    }]},
+    options: Object.assign(JSON.parse(JSON.stringify(cBase)),{
+      // draw threshold lines
+      plugins: {
+        annotation: undefined  // native annotations require plugin; use scales instead
+      },
+      scales: Object.assign(JSON.parse(JSON.stringify(cBase.scales)),{
+        y:{ min:0, ticks:{color:'#5a5f72',font:{family:'Space Mono',size:9}}, grid:{color:'#1e2128'} }
+      })
+    })
+  });
+
+  charts['chart-th'] = new Chart(c2,{type:'line',data:{labels:[],
+    datasets:[
+      {label:'Temp °C',data:[],borderColor:'#ff6d00',backgroundColor:'transparent',tension:0.4,borderWidth:2,pointRadius:2},
+      {label:'Humidity %',data:[],borderColor:'#7c4dff',backgroundColor:'transparent',tension:0.4,borderWidth:2,pointRadius:2,borderDash:[4,3]}
+    ]},
+    options:Object.assign(JSON.parse(JSON.stringify(cBase)),{
+      plugins:{legend:{display:true,labels:{color:'#e8eaf0',font:{family:'Space Mono',size:9}}}}
+    })
+  });
+
+  charts['chart-pres'] = new Chart(c3,{type:'line',data:{labels:[],
+    datasets:[{label:'Pressure hPa',data:[],borderColor:'#00e676',
+      backgroundColor:gradient(c3,'#00e676'),fill:true,tension:0.4,borderWidth:2,pointRadius:2}]},
+    options:JSON.parse(JSON.stringify(cBase))
+  });
+}
+
+function renderCharts(){
+  const pts = [...allData].reverse().slice(-80);
+  const labels = pts.map(p=>(p.timestamp||'').substring(11,19));
+
+  function upd(id, ...series){
+    const c = charts[id];
+    if(!c) return;
+    c.data.labels = labels;
+    series.forEach((s,i)=> c.data.datasets[i].data = s);
+    c.update('none');
+  }
+
+  upd('chart-pm25', pts.map(p=>p.pm25?.toFixed(2)));
+  // Apply per-point colours on the PM2.5 chart
+  if(charts['chart-pm25']){
+    charts['chart-pm25'].data.datasets[0].pointBackgroundColor = pts.map(p=>pmColor(p.pm25));
+    charts['chart-pm25'].update('none');
+  }
+
+  upd('chart-th',
+    pts.map(p=>p.temperature?.toFixed(1)),
+    pts.map(p=>p.humidity?.toFixed(1)));
+  upd('chart-pres', pts.map(p=>p.pressure?.toFixed(1)));
+}
+
+// ── DATA FETCH ────────────────────────────────────────────
+function fetchData(){
+  fetch('/readings')
+  .then(r=>r.json())
+  .then(data=>{
+    if(!data || !data.length) return;
+    allData = data;
+    const latest = data[0];
+
+    const pmVal = latest.pm25?.toFixed(1);
+    const pmEl  = document.getElementById('h-pm25');
+    pmEl.textContent = pmVal;
+    pmEl.style.color = pmColor(latest.pm25);
+
+    document.getElementById('h-temp').textContent = latest.temperature?.toFixed(1)+'°C';
+    document.getElementById('h-hum').textContent  = latest.humidity?.toFixed(1)+'%';
+    document.getElementById('h-pres').textContent = latest.pressure?.toFixed(1)+' hPa';
+
+    data.forEach(p=>{ if(p.lat && p.lon) addDot(p); });
+
+    if(latest.lat && latest.lon)
+      map.panTo([latest.lat, latest.lon],{animate:true,duration:0.8});
+
+    if(currentView==='graph') renderCharts();
+  })
+  .catch(()=>{});
+}
+
+// ── BOOT ─────────────────────────────────────────────────
+initCharts();
+fetchData();
+setInterval(fetchData, 5000);
+
+</script>
+
+</body>
+</html>
