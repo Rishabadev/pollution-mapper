@@ -4,6 +4,7 @@ import csv
 import io
 from datetime import datetime
 import os
+import pytz
 
 app = Flask(__name__)
 
@@ -34,7 +35,7 @@ def init_db():
     conn.close()
     print("[DB] Ready")
 
-# 🔥 IMPORTANT: Run this when app loads (for Gunicorn)
+
 init_db()
 
 # =========================
@@ -53,7 +54,11 @@ def upload():
     temp = data.get("temperature")
     hum  = data.get("humidity")
     pres = data.get("pressure")
-    ts   = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    IST = pytz.timezone("Asia/Kolkata")
+
+    ts = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
+
+    
 
     conn = sqlite3.connect(DATABASE)
     cursor = conn.cursor()
