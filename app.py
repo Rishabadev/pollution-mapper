@@ -10,7 +10,7 @@ app = Flask(__name__)
 
 # Use writable directory on Render
 DATABASE = os.path.join("/tmp", "pollution.db")
-
+IST = pytz.timezone("Asia/Kolkata")
 # =========================
 # DATABASE INIT
 # =========================
@@ -54,7 +54,7 @@ def upload():
     temp = data.get("temperature")
     hum  = data.get("humidity")
     pres = data.get("pressure")
-    IST = pytz.timezone("Asia/Kolkata")
+    
 
     ts = datetime.now(IST).strftime("%Y-%m-%d %H:%M:%S")
 
